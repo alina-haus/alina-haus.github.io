@@ -369,7 +369,7 @@ function belegTable() {
   if (!L.length) return `<div class="empty"><h2>Noch keine Belege${S.f.all ? '' : ' für ' + S.y}</h2><p>Fotografiere eine Rechnung oder wähle ein PDF. Alina liest Datum, Firma, Betrag und Kategorie automatisch aus.</p><label class="btn acc">Beleg hochladen<input type="file" multiple accept="image/*,application/pdf" hidden data-upl></label></div>`;
   const sum = L.reduce((s, b) => s + num(b.betrag), 0);
   return `<div class="tw"><table class="stack" id="btab"><thead><tr><th>Datum</th><th>Beleg</th><th>Kategorie</th><th class="num">Betrag</th><th>Status</th></tr></thead><tbody>
-  ${L.map(b => { const st = STAT[b.status] || STAT.ok; return `<tr class="click" data-open="${esc(b.id)}" tabindex="0"><td>${esc(dDE(b.datum)) || '–'}</td><td><b>${esc(b.firma || 'Unbekannt')}</b><div class="mut small">${esc(b.beschr || '')}</div></td><td>${esc(katName(b.kat))}${S.f.all ? ` <span class="mut small">${esc(b.jahr)}</span>` : ''}</td><td class="num"><b>${eur(num(b.betrag))}</b></td><td><span class="chip ${st[1]}">${st[0]}</span></td></tr>`; }).join('')}
+  ${L.map(b => { const st = STAT[b.status] || STAT.ok; return `<tr class="click" data-open="${esc(b.id)}" tabindex="0"><td>${esc(dDE(b.datum)) || '–'}</td><td><b>${esc(b.firma || 'Unbekannt')}</b><div class="mut small">${esc(b.beschr || '')}</div>${b.zu && get(b.zu) ? `<div class="small acc-t">Gehört wohl zu „${esc(get(b.zu).firma || 'Beleg')}“ – antippen zum Zusammenfügen</div>` : ''}${b.doppelt && get(b.doppelt) ? `<div class="small acc-t">Wohl doppelt – gleiche Rechnung wie „${esc(get(b.doppelt).firma || 'Beleg')}“</div>` : ''}${b.seiten > 1 ? `<div class="mut small">${b.seiten} Seiten</div>` : ''}</td><td>${esc(katName(b.kat))}${S.f.all ? ` <span class="mut small">${esc(b.jahr)}</span>` : ''}</td><td class="num"><b>${eur(num(b.betrag))}</b></td><td><span class="chip ${st[1]}">${st[0]}</span></td></tr>`; }).join('')}
   </tbody><tfoot><tr><td></td><td>${L.length} Beleg${L.length > 1 ? 'e' : ''}</td><td></td><td class="num">${eur(sum)}</td><td></td></tr></tfoot></table></div>`;
 }
 function vB() {
@@ -666,6 +666,7 @@ main.addEventListener('click', e => {
 main.addEventListener('keydown', e => { if (e.key === 'Enter') { const tr = e.target.closest('[data-open]'); if (tr) openBeleg(tr.dataset.open); } });
 $('#year').addEventListener('change', e => { S.y = +e.target.value; LS.set('y', S.y); render(); });
 $('#file').addEventListener('change', e => { addFiles(e.target.files); e.target.value = ''; });
+$('#scanbtn').addEventListener('click', openScan);
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); document.body.classList.add('drop'); } });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
 document.addEventListener('drop', e => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); document.body.classList.remove('drop'); addFiles(e.dataTransfer.files); });
@@ -708,6 +709,15 @@ function shrink(file, max, q) {
 }
 const toB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
 let readQ = Promise.resolve();
+async function saveBeleg(blob, type, name, ocr, extra = {}) {
+  const isPdf = /pdf/.test(type), id = 'b-' + uid(), ext = isPdf ? 'pdf' : type === 'image/jpeg' ? 'jpg' : (type.split('/')[1] || 'bin');
+  const path = `${id}.${ext}`;
+  await Store.fput(path, blob);
+  const readable = isPdf || /^image\/(jpeg|png|webp|gif)$/.test(type);
+  setItem(id, 'beleg', { datum: '', firma: '', beschr: name, betrag: '', lohn: '', jahr: S.y, kat: 'sonstiges', bk: '', datei: path, typ: type, status: readable ? 'liest' : 'pruefen', created: Date.now(), ...extra }, 0);
+  if (readable) readQ = readQ.then(() => readBeleg(id, blob, type, ocr));
+  return id;
+}
 async function addFiles(files) {
   files = [...(files || [])]; if (!files.length) return;
   if (mode() === 'cloud' && !isCloud()) return toast('Bitte zuerst in den Einstellungen anmelden.');
@@ -717,19 +727,204 @@ async function addFiles(files) {
       const isPdf = f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
       if (!isPdf && !/^image\//.test(f.type) && !/\.(jpe?g|png|heic|webp)$/i.test(f.name)) { toast(f.name + ': nur Fotos und PDFs.'); continue; }
       if (isPdf && f.size > 25e6) { toast(f.name + ' ist größer als 25 MB.'); continue; }
-      const blob = isPdf ? f : await shrink(f, 2000, 0.85);
-      const type = isPdf ? 'application/pdf' : (blob.type || 'image/jpeg');
-      const id = 'b-' + uid(), ext = isPdf ? 'pdf' : type === 'image/jpeg' ? 'jpg' : (f.name.split('.').pop() || 'bin').toLowerCase();
-      const path = `${id}.${ext}`;
-      await Store.fput(path, blob);
-      const readable = isPdf || /^image\/(jpeg|png|webp|gif)$/.test(type);
-      setItem(id, 'beleg', { datum: '', firma: '', beschr: f.name.replace(/\.[^.]+$/, ''), betrag: '', lohn: '', jahr: S.y, kat: 'sonstiges', bk: '', datei: path, typ: type, status: hasKey() && readable ? 'liest' : 'pruefen', created: Date.now() }, 0);
+      const name = f.name.replace(/\.[^.]+$/, '');
+      if (isPdf) await saveBeleg(f, 'application/pdf', name);
+      else {
+        // Fotos werden automatisch wie ein Scan aufbereitet (zuschneiden, gerade ziehen, aufhellen)
+        let sc = null; try { if (LS.get('scanAuto', true)) sc = await scanBlob(f); } catch (e) { console.warn('Scan', e); }
+        if (sc) await saveBeleg(sc.blob, 'image/jpeg', name, null, { scan: true });
+        else { const b = await shrink(f, 2000, 0.85); await saveBeleg(b, b.type || 'image/jpeg', name); }
+      }
       n++;
-      if (hasKey() && readable) readQ = readQ.then(() => readBeleg(id, blob, type));
     } catch (e) { toast('Hochladen fehlgeschlagen: ' + (e.message || e), 7000); }
   }
-  if (n) { if (location.hash !== '#belege' && location.hash !== '#nebenkosten') location.hash = '#belege'; else rerender(); toast(hasKey() ? `${n} Beleg(e) gespeichert – sie werden gerade ausgelesen.` : `${n} Beleg(e) gespeichert. Bitte Angaben prüfen.`); }
+  if (n) { if (location.hash !== '#belege' && location.hash !== '#nebenkosten') location.hash = '#belege'; else rerender(); toast(`${n} Dokument${n > 1 ? 'e' : ''} gespeichert – wird gerade ausgelesen.`); }
 }
+/* ---------- Scannen: Blatt finden, gerade ziehen, wie gescannt aufhellen (alles auf dem Gerät) ---------- */
+const loadImg = blob => new Promise((res, rej) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Bild konnte nicht geöffnet werden')); }; im.src = u; });
+const canvasOf = (src, w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, w, h); return c; };
+const toJpeg = (c, q = 0.82) => new Promise(res => c.toBlob(b => res(b), 'image/jpeg', q));
+// Graustufen
+function grayOf(c) { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, g = new Uint8ClampedArray(c.width * c.height); for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000; return g; }
+// Blatt = größte helle Fläche; Ecken = äußerste Punkte in den Diagonalen
+function findPaper(c) {
+  const s = Math.min(1, 360 / Math.max(c.width, c.height)), w = Math.round(c.width * s), h = Math.round(c.height * s), N = w * h;
+  const g = grayOf(canvasOf(c, w, h));
+  const hist = new Array(256).fill(0); for (const v of g) hist[v]++;
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sB = 0, wB = 0, best = 0, thr = 128;
+  for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = N - wB; if (!wF) break; sB += t * hist[t]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2; if (v > best) { best = v; thr = t; } }
+  const lab = new Int32Array(N), stack = new Int32Array(N); let bestL = 0, bestN = 0, L = 0;
+  for (let p = 0; p < N; p++) {
+    if (lab[p] || g[p] <= thr) continue;
+    L++; let n = 0, sp = 0; stack[sp++] = p; lab[p] = L;
+    while (sp) { const q = stack[--sp]; n++; const x = q % w, y = (q / w) | 0;
+      if (x > 0 && !lab[q - 1] && g[q - 1] > thr) { lab[q - 1] = L; stack[sp++] = q - 1; }
+      if (x < w - 1 && !lab[q + 1] && g[q + 1] > thr) { lab[q + 1] = L; stack[sp++] = q + 1; }
+      if (y > 0 && !lab[q - w] && g[q - w] > thr) { lab[q - w] = L; stack[sp++] = q - w; }
+      if (y < h - 1 && !lab[q + w] && g[q + w] > thr) { lab[q + w] = L; stack[sp++] = q + w; } }
+    if (n > bestN) { bestN = n; bestL = L; }
+  }
+  if (bestN < N * 0.15 || bestN > N * 0.97) return null;
+  let tl, tr, br, bl, a = Infinity, b = -Infinity, cc = -Infinity, d = Infinity;
+  for (let p = 0; p < N; p++) if (lab[p] === bestL) { const x = p % w, y = (p / w) | 0;
+    if (x + y < a) { a = x + y; tl = [x, y]; } if (x + y > b) { b = x + y; br = [x, y]; }
+    if (x - y > cc) { cc = x - y; tr = [x, y]; } if (x - y < d) { d = x - y; bl = [x, y]; } }
+  const Q = [tl, tr, br, bl].map(([x, y]) => [(x + 0.5) / s, (y + 0.5) / s]);
+  const area = Math.abs(Q.reduce((acc, p, i) => { const q = Q[(i + 1) % 4]; return acc + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  if (area < c.width * c.height * 0.15) return null;
+  // Rand nicht mitnehmen: wenn das Blatt fast das ganze Bild füllt, lohnt das Zuschneiden nicht
+  if (area > c.width * c.height * 0.92) return null;
+  return Q;
+}
+// Projektive Abbildung Ziel-Rechteck → Viereck im Foto
+function homography(dst, src) {
+  const A = [], B = [];
+  for (let i = 0; i < 4; i++) { const [x, y] = dst[i], [u, v] = src[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); B.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); B.push(v); }
+  for (let i = 0; i < 8; i++) { let m = i; for (let r = i + 1; r < 8; r++) if (Math.abs(A[r][i]) > Math.abs(A[m][i])) m = r;
+    [A[i], A[m]] = [A[m], A[i]]; [B[i], B[m]] = [B[m], B[i]];
+    for (let r = 0; r < 8; r++) if (r !== i) { const f = A[r][i] / A[i][i]; for (let k = i; k < 8; k++) A[r][k] -= f * A[i][k]; B[r] -= f * B[i]; } }
+  return B.map((v, i) => v / A[i][i]).concat(1);
+}
+function warpGray(c, Q) {
+  const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  let W = Math.max(dist(Q[0], Q[1]), dist(Q[3], Q[2])), H = Math.max(dist(Q[0], Q[3]), dist(Q[1], Q[2]));
+  const k = Math.min(1, 2000 / Math.max(W, H)); W = Math.round(W * k); H = Math.round(H * k);
+  const h = homography([[0, 0], [W - 1, 0], [W - 1, H - 1], [0, H - 1]], Q), sw = c.width, sh = c.height, g = grayOf(c), out = new Uint8ClampedArray(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const z = h[6] * x + h[7] * y + 1, u = (h[0] * x + h[1] * y + h[2]) / z, v = (h[3] * x + h[4] * y + h[5]) / z;
+    const x0 = Math.max(0, Math.min(sw - 2, u | 0)), y0 = Math.max(0, Math.min(sh - 2, v | 0)), fx = Math.min(1, Math.max(0, u - x0)), fy = Math.min(1, Math.max(0, v - y0)), i = y0 * sw + x0;
+    out[y * W + x] = (g[i] * (1 - fx) + g[i + 1] * fx) * (1 - fy) + (g[i + sw] * (1 - fx) + g[i + sw + 1] * fx) * fy;
+  }
+  return { g: out, w: W, h: H };
+}
+// Schatten und Grauschleier entfernen: jedes Pixel durch die Papierhelligkeit in seiner Umgebung teilen
+function scanLook(g, w, h) {
+  const B = Math.max(16, Math.round(Math.max(w, h) / 45)), bw = Math.ceil(w / B), bh = Math.ceil(h / B), mx = new Uint8ClampedArray(bw * bh);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = g[y * w + x], k = ((y / B) | 0) * bw + ((x / B) | 0); if (v > mx[k]) mx[k] = v; }
+  const sm = document.createElement('canvas'); sm.width = bw; sm.height = bh; const sx = sm.getContext('2d'), si = sx.createImageData(bw, bh);
+  for (let k = 0; k < mx.length; k++) { si.data[k * 4] = si.data[k * 4 + 1] = si.data[k * 4 + 2] = mx[k]; si.data[k * 4 + 3] = 255; }
+  sx.putImageData(si, 0, 0);
+  const bgC = document.createElement('canvas'); bgC.width = w; bgC.height = h; const bx = bgC.getContext('2d', { willReadFrequently: true });
+  bx.imageSmoothingEnabled = true; bx.imageSmoothingQuality = 'high'; bx.filter = `blur(${Math.round(B * 0.8)}px)`; bx.drawImage(sm, 0, 0, w, h);
+  const bg = bx.getImageData(0, 0, w, h).data;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), img = x.createImageData(w, h), o = img.data;
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) { const v = g[j] / Math.max(60, bg[i]), t = v >= 0.86 ? 255 : 255 * Math.pow(Math.max(0, v - 0.1) / 0.76, 1.6); o[i] = o[i + 1] = o[i + 2] = t; o[i + 3] = 255; }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+// Foto → Scan (JPEG). found = Blatt erkannt und gerade gezogen
+async function scanBlob(file) {
+  const im = await loadImg(file), k = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight));
+  const c = canvasOf(im, Math.round(im.naturalWidth * k), Math.round(im.naturalHeight * k));
+  const Q = findPaper(c);
+  const r = Q ? warpGray(c, Q) : { g: grayOf(c), w: c.width, h: c.height };
+  return { blob: await toJpeg(scanLook(r.g, r.w, r.h)), found: !!Q };
+}
+// Seiten eines gespeicherten Belegs als Bilder (für Vorschau und Zusammenfügen)
+async function pdfDoc(blob) {
+  if (!pdfLib) { pdfLib = await import(PDFJS + 'pdf.min.mjs'); pdfLib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs'; }
+  return pdfLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+}
+async function pagesOf(blob, type, max = 12) {
+  if (!/pdf/.test(type || blob.type)) return [blob];
+  const pdf = await pdfDoc(blob), out = [];
+  for (let i = 1; i <= Math.min(pdf.numPages, max); i++) {
+    const pg = await pdf.getPage(i), vp = pg.getViewport({ scale: 2 }), c = document.createElement('canvas');
+    c.width = vp.width; c.height = vp.height; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await pg.render({ canvasContext: x, viewport: vp }).promise; out.push(await toJpeg(c, 0.85));
+  }
+  return out;
+}
+// Bilder → ein PDF (jede Seite im Seitenverhältnis des Bildes, 210 mm breit)
+async function makePdf(blobs) {
+  if (!window.jspdf?.jsPDF) throw new Error('PDF-Funktion lädt noch – bitte gleich nochmal.');
+  let doc = null;
+  for (const b of blobs) {
+    const im = await loadImg(b), wmm = 210, hmm = Math.round(210 * im.naturalHeight / im.naturalWidth);
+    const fmt = [wmm, hmm], ori = hmm >= wmm ? 'p' : 'l';
+    if (!doc) doc = new window.jspdf.jsPDF({ unit: 'mm', format: fmt, orientation: ori }); else doc.addPage(fmt, ori);
+    doc.addImage(new Uint8Array(await b.arrayBuffer()), 'JPEG', 0, 0, wmm, hmm);
+  }
+  return doc.output('blob');
+}
+// Scan-Fenster: Kamera öffnet sich am Handy, beliebig viele Seiten, am Ende ein Dokument
+function openScan() {
+  if (mode() === 'cloud' && !isCloud()) return toast('Bitte zuerst in den Einstellungen anmelden.');
+  const D = $('#dlg'), pages = [];
+  D.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="Scannen"><h2>Scannen</h2>
+    <p class="mut">Blatt auf einen dunklen Untergrund legen und von oben fotografieren. Alina schneidet es zu, zieht es gerade und macht es wie gescannt. Für mehrseitige Dokumente einfach weitere Seiten fotografieren.</p>
+    <div class="scanpages" id="sc-pages"></div>
+    <div class="row" style="margin-top:14px"><label class="btn acc" id="sc-add">Seite fotografieren<input type="file" accept="image/*" capture="environment" hidden id="sc-cam"></label>
+    <button id="sc-done" disabled>Fertig – als ein Dokument speichern</button><button id="sc-x">Abbrechen</button></div></div>`;
+  D.hidden = false;
+  const draw = () => {
+    $('#sc-pages').innerHTML = pages.map((p, i) => `<figure><img src="${p.url}" alt="Seite ${i + 1}"><figcaption>Seite ${i + 1}${p.found ? '' : ' · <span class="acc-t">Blatt nicht erkannt – nur aufgehellt</span>'}<br><button data-rm="${i}" class="small">Entfernen</button></figcaption></figure>`).join('') || '<p class="mut small">Noch keine Seite.</p>';
+    $('#sc-done').disabled = !pages.length;
+    $('#sc-add').firstChild.textContent = pages.length ? 'Weitere Seite fotografieren' : 'Seite fotografieren';
+  };
+  const close = () => { pages.forEach(p => URL.revokeObjectURL(p.url)); D.hidden = true; D.innerHTML = ''; };
+  draw();
+  $('#sc-x').onclick = close;
+  $('#sc-pages').onclick = e => { const i = e.target.dataset.rm; if (i == null) return; URL.revokeObjectURL(pages[i].url); pages.splice(+i, 1); draw(); };
+  $('#sc-cam').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    for (const f of files) { toast('Seite wird aufbereitet …'); try { const r = await scanBlob(f); pages.push({ ...r, url: URL.createObjectURL(r.blob) }); draw(); } catch (er) { toast('Foto konnte nicht verarbeitet werden: ' + (er.message || er)); } }
+  };
+  $('#sc-done').onclick = async e => {
+    e.currentTarget.disabled = true; e.currentTarget.textContent = 'Wird gespeichert …';
+    try {
+      const imgs = pages.map(p => p.blob), blob = pages.length > 1 ? await makePdf(imgs) : imgs[0];
+      await saveBeleg(blob, pages.length > 1 ? 'application/pdf' : 'image/jpeg', 'Scan', imgs, { scan: true, seiten: pages.length });
+      close(); if (location.hash !== '#belege') location.hash = '#belege'; else rerender();
+      toast(`Scan mit ${pages.length} Seite${pages.length > 1 ? 'n' : ''} gespeichert – wird gerade ausgelesen.`);
+    } catch (er) { toast('Speichern fehlgeschlagen: ' + (er.message || er), 7000); e.currentTarget.disabled = false; }
+  };
+}
+// Seite an einen Beleg anhängen (z. B. Rückseite) – ergibt ein PDF
+async function appendPages(id, addBlobs, addType) {
+  const b = get(id); if (!b) return;
+  const old = await Store.fget(b.datei), a = await pagesOf(old, b.typ), more = [];
+  for (const x of addBlobs) more.push(...await pagesOf(x, addType));
+  const pdf = await makePdf([...a, ...more]), path = `${id}.pdf`;
+  await Store.fput(path, pdf);
+  if (b.datei !== path) await Store.fdel(b.datei).catch(() => { });
+  const d = editData(id); d.datei = path; d.typ = 'application/pdf'; d.seiten = a.length + more.length; setItem(id, 'beleg', d, 0);
+}
+async function mergeInto(targetId, fromId) {
+  const f = get(fromId), t = get(targetId); if (!f || !t) return;
+  const blob = await Store.fget(f.datei);
+  await appendPages(targetId, [blob], f.typ);
+  const d = editData(targetId);
+  for (const k of ['betrag', 'datum', 'lohn']) if (!d[k] && f[k]) d[k] = f[k];
+  if (f.keys) d.keys = [...new Set([...(d.keys || []), ...f.keys])];
+  setItem(targetId, 'beleg', d, 0);
+  await Store.fdel(f.datei).catch(() => { }); await delItem(fromId);
+  for (const o of belege()) if (o.zu === fromId) { const x = editData(o.id); x.zu = targetId; setItem(o.id, 'beleg', x, 0); }
+}
+// Erkennungsmerkmale eines Dokuments: Absender und lange Nummern (Kassenzeichen, Aktenzeichen, Rechnungsnummer)
+function docKeys(text, firma) {
+  const low = text.toLowerCase(), k = new Set();
+  for (const m of low.matchAll(/(?<![\d.,])\d[\d ./-]{5,}\d(?![\d,])/g)) { const n = m[0].replace(/[^\d]/g, ''); if (n.length >= 6 && n.length <= 20 && !/^(19|20)\d{6}$/.test(n)) k.add('n' + n); }
+  const f = (firma || '').toLowerCase().match(/[a-zäöüß]{5,}/g) || [];
+  for (const w of f.slice(0, 3)) if (!/gmbh|straße|strasse|postfach/.test(w)) k.add('w' + w);
+  for (const w of ['landesjustizkasse', 'justizkasse', 'amtsgericht', 'finanzamt', 'notar', 'stadtwerke', 'sparkasse', 'volksbank', 'versicherung']) if (low.includes(w)) k.add('w' + w);
+  return [...k].slice(0, 40);
+}
+// Gehört ein neues Dokument zu einem kurz vorher hochgeladenen? (gleiche Nummer, oder gleicher Absender und ohne eigenen Betrag)
+function findPartner(id, keys, hasAmount) {
+  const me = get(id), t0 = me?.created || Date.now();
+  let best = null, bestS = 0;
+  for (const o of belege()) {
+    if (o.id === id || !o.keys || Math.abs((o.created || 0) - t0) > 30 * 60e3) continue;
+    const ok = new Set(o.keys), nums = keys.filter(k => k[0] === 'n' && ok.has(k)).length, words = keys.filter(k => k[0] === 'w' && ok.has(k)).length;
+    const s = nums * 3 + words + (hasAmount ? 0 : 1);
+    if ((nums >= 1 || (words >= 1 && !hasAmount)) && s > bestS) { best = o; bestS = s; }
+  }
+  return best;
+}
+
 /* ---------- Kostenlose Texterkennung (läuft auf dem Gerät) ---------- */
 const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
@@ -815,16 +1010,18 @@ function parseBeleg(text) {
   r.jahr = zr.length ? +zr[0][4] : fj ? +fj[1] : r.datum ? +r.datum.slice(0, 4) : null;
   // Firma: Zeile mit Rechtsform/Behörde, sonst erste sinnvolle Zeile
   const FIRMA = /\b(gmbh|ag|kg|e\.\s?k\.|ohg|gbr|mbh|stadtwerke|gemeinde|stadt |markt |landratsamt|zweckverband|versicherung|bank|sparkasse|volksbank|landesjustizkasse|justizkasse|amtsgericht|finanzamt|notar|notariat)\b/i;
-  r.firma = (lines.slice(0, 25).find(l => FIRMA.test(l) && l.length < 70) || lines.slice(0, 8).find(l => /[a-zäöü]{3}/i.test(l) && !/\d{5}|rechnung|seite|datum|kunde|tel|fax|www|@/i.test(l) && l.length < 60) || '').replace(/[|_*•]/g, '').trim();
+  r.firma = ((lines.slice(0, 25).find(l => FIRMA.test(l) && l.length < 70) || lines.slice(0, 8).find(l => /[a-zäöü]{3}/i.test(l) && !/\d{5}|rechnung|seite|datum|kunde|tel|fax|www|@/i.test(l) && l.length < 60) || '').replace(/[|_*•=®©]/g, '').trim()).split(/\s*,\s*/)[0].trim();
   // Kategorie
   const hit = REGELN.find(([re]) => re.test(low));
   if (hit) { r.kat = hit[1]; r.bk = hit[2]; r.beschr = hit[3]; r.hinweis = hit[4]; }
   if (r.beschr === 'Kaufvertrag') delete r.betrag; // der Kaufpreis ist keine Ausgabe – die AfA ermittelt der Steuerberater
   return r;
 }
-async function readBeleg(id, blob, type) {
+async function readBeleg(id, blob, type, ocr) {
   try {
-    const text = type === 'application/pdf' ? await pdfText(blob) : await ocrImage(blob);
+    let text = '';
+    if (ocr && ocr.length) { for (const o of ocr.slice(0, 4)) text += (await ocrImage(o)) + '\n'; }
+    else text = type === 'application/pdf' ? await pdfText(blob) : await ocrImage(blob);
     if (!get(id)) return;
     const r = parseBeleg(text), d = editData(id);
     if (r.datum) d.datum = r.datum;
@@ -837,7 +1034,14 @@ async function readBeleg(id, blob, type) {
     d.bk = BKK.has(r.bk) ? r.bk : '';
     if (r.hinweis) d.hinweis = r.hinweis;
     d.status = 'pruefen'; delete d.fehler;
+    d.keys = docKeys(text, r.firma);
+    let partner = findPartner(id, d.keys, !!r.betrag);
+    delete d.zu; delete d.doppelt;
+    // gleicher Betrag und gleiche Nummer → wohl dieselbe Rechnung nochmal, keine weitere Seite
+    if (partner && r.betrag && Math.abs(num(partner.betrag) - r.betrag) < 0.01) { d.doppelt = partner.id; await setItem(id, 'beleg', d, 0); toast(`Achtung: Das ist wohl dieselbe Rechnung wie „${partner.firma || 'Beleg'}“ (gleicher Betrag). Unter Belege prüfen und ggf. löschen.`, 9000); rerender(); return; }
+    if (partner) d.zu = partner.id;
     await setItem(id, 'beleg', d, 0);
+    if (partner) { toast(`Das sieht aus wie eine weitere Seite von „${partner.firma || partner.beschr || 'Beleg'}“. Unter Belege mit einem Klick zusammenfügen.`, 9000); rerender(); return; }
     const wo = d.bk ? 'Nebenkostenabrechnung und Steuer' : d.kat === 'kauf' ? 'Kaufunterlagen für den Steuerberater' : d.kat === 'miete' ? 'Mietunterlagen' : d.kat === 'sonstiges' ? 'Sonstiges – bitte Kategorie prüfen' : 'Steuer (Werbungskosten)';
     toast(`„${(d.beschr || 'Dokument').split(' – ')[0]}“ eingeordnet: ${katName(d.kat)} → ${wo}${r.betrag ? ', ' + eur(r.betrag) : ''}. Unter Belege kurz prüfen.`, 8000);
   } catch (e) {
@@ -859,6 +1063,8 @@ async function openBeleg(id) {
   D.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-label="Beleg bearbeiten"><div class="g2">
     <div><h2>Beleg</h2>
       ${b.status === 'fehler' ? `<p class="alert">Auslesen fehlgeschlagen: ${esc(b.fehler || '')}</p>` : ''}
+      ${b.zu && get(b.zu) ? `<div class="alert">Das sieht aus wie eine <b>weitere Seite</b> von „${esc(get(b.zu).firma || get(b.zu).beschr || 'Beleg')}“${get(b.zu).datum ? ' vom ' + esc(dDE(get(b.zu).datum)) : ''}. <div class="row" style="margin-top:8px"><button class="acc" id="d-merge">Zu einem Dokument zusammenfügen</button><button id="d-nomerge">Gehört nicht dazu</button></div></div>` : ''}
+      ${b.doppelt && get(b.doppelt) ? `<div class="alert">Das ist wohl <b>dieselbe Rechnung</b> wie „${esc(get(b.doppelt).firma || 'Beleg')}“ (gleiche Nummer und gleicher Betrag). Falls doppelt hochgeladen: unten löschen. <div class="row" style="margin-top:8px"><button id="d-nodup">Ist keine Doppelung</button></div></div>` : ''}
       ${b.hinweis ? `<p class="small"><b>Hinweis:</b> ${esc(b.hinweis)}</p>` : ''}
       <div class="fields">
         <label class="f">Datum<input id="d-datum" type="date" value="${esc(b.datum)}"></label>
@@ -871,7 +1077,7 @@ async function openBeleg(id) {
       </div>
       <label class="f" style="margin-top:12px">Beschreibung<input id="d-beschr" value="${esc(b.beschr)}"></label>
       <label class="f" style="margin-top:12px">Notiz<textarea id="d-notiz">${esc(b.notiz || '')}</textarea></label>
-      <div class="row" style="margin-top:16px"><button class="acc" id="d-save">Speichern</button><button id="d-close">Schließen</button>${hasKey() ? '<button id="d-read">Neu auslesen</button>' : ''}<button class="danger" id="d-del">Löschen</button></div>
+      <div class="row" style="margin-top:16px"><button class="acc" id="d-save">Speichern</button><button id="d-close">Schließen</button>${hasKey() ? '<button id="d-read">Neu auslesen</button>' : ''}<label class="btn">Seite hinzufügen<input type="file" accept="image/*,application/pdf" multiple hidden id="d-addp"></label>${!/pdf/.test(b.typ || '') && !b.scan ? '<button id="d-scan">Als Scan aufbereiten</button>' : ''}<button class="danger" id="d-del">Löschen</button></div>
     </div>
     <div class="prev" id="d-prev">Vorschau wird geladen …</div>
   </div></div>`;
@@ -888,11 +1094,36 @@ async function openBeleg(id) {
   };
   $('#d-del').onclick = async e => { if (!confirmClick(e.currentTarget, 'Wirklich löschen?')) return; await Store.fdel(b.datei); await delItem(id); close(); render(); toast('Beleg gelöscht.'); };
   const rd = $('#d-read'); if (rd) rd.onclick = () => { close(); rereadBeleg(id); };
+  const busy = (btn, t) => { if (btn) { btn.disabled = true; btn.textContent = t; } };
+  const mg = $('#d-merge'); if (mg) mg.onclick = async e => { busy(e.currentTarget, 'Wird zusammengefügt …'); try { const t = b.zu; await mergeInto(t, id); close(); render(); toast('Zusammengefügt – jetzt ein Dokument mit allen Seiten.'); openBeleg(t); } catch (er) { toast('Zusammenfügen fehlgeschlagen: ' + (er.message || er), 7000); close(); } };
+  const nd = $('#d-nodup'); if (nd) nd.onclick = () => { const d = editData(id); delete d.doppelt; setItem(id, 'beleg', d, 0); close(); render(); };
+  const nm = $('#d-nomerge'); if (nm) nm.onclick = () => { const d = editData(id); delete d.zu; setItem(id, 'beleg', d, 0); close(); render(); };
+  $('#d-addp').onchange = async e => {
+    const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+    toast('Seite wird hinzugefügt …');
+    try {
+      const add = [];
+      for (const f of fs) { if (/pdf/.test(f.type) || /\.pdf$/i.test(f.name)) add.push(...await pagesOf(f, 'application/pdf')); else { let x = null; try { x = (await scanBlob(f)).blob; } catch { x = await shrink(f, 2000, 0.85); } add.push(x); } }
+      await appendPages(id, add, 'image/jpeg'); close(); render(); toast('Seite hinzugefügt.'); openBeleg(id);
+    } catch (er) { toast('Hinzufügen fehlgeschlagen: ' + (er.message || er), 7000); }
+  };
+  const sc = $('#d-scan'); if (sc) sc.onclick = async e => {
+    busy(e.currentTarget, 'Wird aufbereitet …');
+    try { const r = await scanBlob(await Store.fget(b.datei)), path = `${id}.jpg`; await Store.fput(path, r.blob); if (b.datei !== path) await Store.fdel(b.datei).catch(() => { }); const d = editData(id); d.datei = path; d.typ = 'image/jpeg'; d.scan = true; setItem(id, 'beleg', d, 0); close(); render(); toast(r.found ? 'Als Scan aufbereitet.' : 'Blatt nicht sicher erkannt – nur aufgehellt.'); openBeleg(id); }
+    catch (er) { toast('Aufbereiten fehlgeschlagen: ' + (er.message || er), 7000); close(); }
+  };
   $('#d-firma').focus();
   try {
     const blob = await Store.fget(b.datei); if (!blob || D.hidden) return;
     dlgUrl = URL.createObjectURL(blob);
-    $('#d-prev').innerHTML = /pdf/.test(b.typ || blob.type) ? `<p><b>PDF-Dokument</b></p><a class="btn" href="${dlgUrl}" target="_blank" rel="noopener">PDF öffnen</a> <button id="d-dl">Herunterladen</button>` : `<img src="${dlgUrl}" alt="Beleg"><div class="row" style="justify-content:center;margin-top:8px"><button id="d-dl">Herunterladen</button></div>`;
+    if (/pdf/.test(b.typ || blob.type)) {
+      $('#d-prev').innerHTML = `<div id="d-pages" class="pages">Seiten werden geladen …</div><div class="row" style="justify-content:center;margin-top:10px"><a class="btn" href="${dlgUrl}" target="_blank" rel="noopener">PDF öffnen</a> <button id="d-dl">Herunterladen</button></div>`;
+      $('#d-dl').onclick = () => saveFile(belegName(b, 0), blob);
+      const imgs = await pagesOf(blob, 'application/pdf', 8), el = $('#d-pages'); if (!el) return;
+      el.innerHTML = imgs.map((x, i) => `<img src="${URL.createObjectURL(x)}" alt="Seite ${i + 1}">`).join('');
+      return;
+    }
+    $('#d-prev').innerHTML = false ? '' : `<img src="${dlgUrl}" alt="Beleg"><div class="row" style="justify-content:center;margin-top:8px"><button id="d-dl">Herunterladen</button></div>`;
     $('#d-dl').onclick = () => saveFile(belegName(b, 0), blob);
   } catch (e) { const p = $('#d-prev'); if (p) p.textContent = 'Vorschau nicht verfügbar (offline?).'; }
 }

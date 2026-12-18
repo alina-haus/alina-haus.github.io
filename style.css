@@ -141,3 +141,12 @@ details li{margin-bottom:8px}
 .stb .ck{width:16px;flex:none;color:var(--mut);font-weight:700}
 .stb li.ok .ck{color:var(--acc)}
 .stb li.ok a{color:var(--mut)}
+.scanpages{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.scanpages figure{margin:0;width:150px;text-align:center;font-size:13px}
+.scanpages img{width:150px;max-height:210px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid var(--line)}
+.scanpages button{margin-top:4px;padding:4px 10px;font-size:13px}
+.pages{display:flex;flex-direction:column;gap:10px;max-height:70vh;overflow:auto}
+.pages img{width:100%;border-radius:6px;background:#fff}
+@media (max-width:560px){.tools #scanbtn,.tools #upl{padding:8px 10px;font-size:13px}.yr span{display:none}}
+.tools .sm{display:none}
+@media (max-width:560px){.tools .lg{display:none}.tools .sm{display:inline}#year{min-width:72px}}
