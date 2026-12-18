@@ -1,0 +1,26 @@
+name: Supabase wach halten
+
+# Kostenlose Supabase-Projekte pausieren nach 7 Tagen ohne Nutzung.
+# Dieser Auftrag ruft alle 2 Tage eine Mini-Funktion in der Datenbank auf.
+on:
+  schedule:
+    - cron: '17 6 */2 * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Datenbank anpingen
+        run: |
+          curl -fsS --retry 3 --retry-delay 30 -X POST \
+            "https://viibeqcrccnorqbdjsoy.supabase.co/rest/v1/rpc/keepalive" \
+            -H "apikey: sb_publishable_dFsIwxi7Eh9QLPANeC1E4Q_E7FNxKqH" \
+            -H "Content-Type: application/json" -d '{}'
+      - name: Zeitplan aktiv halten (GitHub schaltet ihn sonst nach 60 Tagen ohne Aenderungen ab)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"
