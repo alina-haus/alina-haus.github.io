@@ -551,7 +551,7 @@ function vE() {
           <li>Unter „Project Settings → API“ die Project URL und den Publishable (anon) Key kopieren und hier eintragen.</li>
           <li>„Konto anlegen“ drücken, die Bestätigungs-Mail öffnen, dann „Anmelden“. Auf dem zweiten Gerät dieselben Daten eintragen und anmelden.</li>
         </ol><button data-act="copysql">SQL kopieren</button><pre class="answer" style="font-size:12px;overflow-x:auto">${esc(SQL)}</pre>
-        <p class="mut small">Hinweis: Kostenlose Supabase-Projekte werden nach einer Woche ohne Nutzung pausiert und lassen sich im Dashboard mit einem Klick wieder starten. Die Daten bleiben erhalten – mach trotzdem ab und zu eine Sicherung.</p></details>
+        <p class="mut small">Die Cloud wird automatisch wach gehalten: GitHub tippt sie alle 2 Tage kurz an, damit das kostenlose Projekt nicht pausiert. Mach trotzdem ab und zu eine Sicherung.</p></details>
       </div>
     </div>
     <div>
