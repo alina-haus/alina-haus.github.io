@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Alina</title>
+<meta name="description" content="Alina – Verwaltung einer vermieteten Hauses: Belege, Nebenkostenabrechnung, Steuer (Anlage V).">
+<meta name="theme-color" content="#c8371e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Alina">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="in">
+    <a class="brand" href="#uebersicht"><b>Alina</b><span>Haus, Nebenkosten, Steuer</span></a>
+    <div class="tools">
+      <label class="yr"><span>Jahr</span> <select id="year" aria-label="Jahr"></select></label>
+      <label class="btn acc" id="upl">Beleg hochladen<input id="file" type="file" multiple accept="image/*,application/pdf" hidden></label>
+    </div>
+  </div>
+  <nav class="scroll" id="nav">
+    <a href="#uebersicht">Übersicht</a>
+    <a href="#belege">Belege</a>
+    <a href="#nebenkosten">Nebenkosten</a>
+    <a href="#steuer">Steuer</a>
+    <a href="#wohnung">Haus &amp; Mieter</a>
+    <a href="#einstellungen">Einstellungen</a>
+  </nav>
+</header>
+<div id="conn" class="conn" hidden></div>
+<main id="main"><section class="band"><div class="wrap"><h1>Alina wird geladen …</h1></div></section></main>
+<div id="dlg" class="dlg" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+<script src="app.js" type="module"></script>
+</body>
+</html>
