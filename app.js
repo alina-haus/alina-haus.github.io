@@ -92,6 +92,8 @@ const IDBX = name => ({
 const LOCAL = IDBX('alina-lokal'), CACHE = IDBX('alina-cloud');
 
 let sb = null, user = null;
+// Eigenes Supabase-Projekt „alina“ (Publishable Key ist für den Browser gedacht und darf öffentlich sein)
+const DEFAULT_CLOUD = { url: 'https://viibeqcrccnorqbdjsoy.supabase.co', key: 'sb_publishable_dFsIwxi7Eh9QLPANeC1E4Q_E7FNxKqH' };
 const mode = () => LS.get('mode', 'local');
 const isCloud = () => mode() === 'cloud' && !!sb && !!user;
 const DB = () => mode() === 'cloud' ? CACHE : LOCAL;
@@ -511,6 +513,7 @@ create table if not exists public.items (
   primary key (user_id, id)
 );
 alter table public.items enable row level security;
+grant select, insert, update, delete on public.items to authenticated;
 create policy "items_select" on public.items for select using (auth.uid() = user_id);
 create policy "items_insert" on public.items for insert with check (auth.uid() = user_id);
 create policy "items_update" on public.items for update using (auth.uid() = user_id) with check (auth.uid() = user_id);
@@ -524,7 +527,7 @@ create policy "belege_delete" on storage.objects for delete using (bucket_id = '
 
 let installEvt = null;
 function vE() {
-  const c = LS.get('cloud', {}) || {}, cl = mode() === 'cloud';
+  const c = LS.get('cloud', null) || DEFAULT_CLOUD, cl = mode() === 'cloud';
   const ios = /iPhone|iPad/i.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `${band(`<h1>Einstellungen</h1>`)}
   <section class="band"><div class="wrap g2">
@@ -532,12 +535,15 @@ function vE() {
       <div class="panel"><h2>Abgleich iPhone ↔ PC</h2>
         <p>Status: <b>${cl ? (user ? 'Cloud aktiv – angemeldet als ' + esc(user.email) : 'Cloud eingerichtet, aber nicht angemeldet') : 'Nur auf diesem Gerät'}</b></p>
         ${user ? `<div class="row"><button data-act="logout">Abmelden</button><button data-act="refresh">Jetzt abgleichen</button><button data-act="migrate">Daten dieses Geräts in die Cloud übertragen</button></div>` : `
+        <p class="small mut">Die Cloud ist schon eingerichtet. Einmal „Konto anlegen“ (E-Mail + eigenes Passwort), Bestätigungs-Mail öffnen, dann auf jedem Gerät mit denselben Daten „Anmelden“.</p>
         <div class="fields">
-          <label class="f">Supabase Project URL<input id="c-url" value="${esc(c.url || '')}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
-          <label class="f">Supabase Publishable/anon Key<input id="c-key" value="${esc(c.key || '')}" placeholder="sb_publishable_… oder eyJ…" autocomplete="off"></label>
           <label class="f">E-Mail<input id="c-mail" type="email" autocomplete="username"></label>
           <label class="f">Passwort<input id="c-pw" type="password" autocomplete="current-password"></label>
         </div>
+        <details><summary>Eigene Supabase-Verbindung (nur für Fachleute)</summary><div class="fields">
+          <label class="f">Supabase Project URL<input id="c-url" value="${esc(c.url || '')}" placeholder="https://xxxx.supabase.co" autocomplete="off"></label>
+          <label class="f">Supabase Publishable/anon Key<input id="c-key" value="${esc(c.key || '')}" placeholder="sb_publishable_… oder eyJ…" autocomplete="off"></label>
+        </div></details>
         <div class="row" style="margin-top:12px"><button class="acc" data-act="login">Anmelden</button><button data-act="signup">Konto anlegen</button>${cl ? '<button data-act="local">Nur auf diesem Gerät arbeiten</button>' : ''}</div>`}
         <details><summary>Supabase einrichten (einmalig, ca. 10 Minuten)</summary><ol>
           <li>Auf supabase.com kostenlos registrieren und ein neues Projekt anlegen (Region Frankfurt).</li>
@@ -968,7 +974,7 @@ async function doAuth(signup) {
   LS.set('cloud', { url, key });
   await cloudInit();
   if (!sb) return toast('Verbindung nicht möglich – URL und Key prüfen.');
-  const r = signup ? await sb.auth.signUp({ email: mail, password: pw }) : await sb.auth.signInWithPassword({ email: mail, password: pw });
+  const r = signup ? await sb.auth.signUp({ email: mail, password: pw, options: { emailRedirectTo: location.origin + location.pathname } }) : await sb.auth.signInWithPassword({ email: mail, password: pw });
   if (r.error) return toast(r.error.message === 'Invalid login credentials' ? 'E-Mail oder Passwort falsch (oder E-Mail noch nicht bestätigt).' : r.error.message, 8000);
   if (signup && !r.data.session) return toast('Konto angelegt. Bitte den Link in der Bestätigungs-Mail öffnen und dann „Anmelden“ drücken.', 10000);
   user = r.data.user; LS.set('mode', 'cloud');
