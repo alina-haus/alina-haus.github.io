@@ -761,8 +761,17 @@ async function pdfText(blob) {
 // Regeln: Text → Kategorie, Betriebskostenart, Beschreibung, Hinweis (Reihenfolge = Vorrang)
 const REGELN = [
   [/grundsteuer/, 'grundsteuer', 'grundsteuer', 'Grundsteuerbescheid', 'Grundsteuer ist absetzbar und darf auf den Mieter umgelegt werden.'],
+  // Kauf und Finanzierung – Reihenfolge ist wichtig (die Texte erwähnen sich oft gegenseitig)
+  [/grunderwerbsteuer|grunderwerbssteuer/, 'kauf', '', 'Grunderwerbsteuerbescheid', 'Kaufnebenkosten: erhöhen die Anschaffungskosten und laufen über die AfA (macht der Steuerberater).'],
+  [/^(?![\s\S]*(kostenberechnung|kostenrechnung|rechnungsbetrag|zu zahlen|zahlbetrag|gesamtbetrag))(?=[\s\S]*kaufvertrag)[\s\S]*(urkundenrolle|ur\.?-?\s?nr|verhandelt|beurkundet|vor mir)/, 'kauf', '', 'Kaufvertrag', 'Wichtigste Unterlage für den Steuerberater (Kaufpreis, Übergang Nutzen/Lasten).'],
+  [/^(?=[\s\S]*(grundschuld|hypothek))(?=[\s\S]*(eigentumsumschreibung|eintragung de[sr] eigentümer|auflassung|eigentumswechsel|eigentumsübergang))/, 'kauf', '', 'Notar-/Grundbuchkosten (Kauf + Grundschuld)', 'Enthält Kauf- UND Grundschuld-Positionen: Die Grundschuld-Kosten sind sofort absetzbar (wie Zinsen), der Rest läuft über die AfA. Betrag aufteilen oder dem Steuerberater überlassen.'],
+  [/grundschuld|hypothek/, 'zinsen', '', 'Grundschuld (Finanzierungskosten)', 'Kosten für die Grundschuld sind Geldbeschaffungskosten: sofort absetzbar, in der Anlage V zusammen mit den Schuldzinsen.'],
+  [/justizkasse|amtsgericht|gerichtskasse|grundbuchamt/, 'kauf', '', 'Grundbuchkosten', 'Eintragung als Eigentümer: Kaufnebenkosten, laufen über die AfA (macht der Steuerberater).'],
+  [/notar/, 'kauf', '', 'Notarrechnung', 'Notarkosten für den Kauf erhöhen die Anschaffungskosten und laufen über die AfA (macht der Steuerberater).'],
+  [/grundbuch|auflassung|vormerkung/, 'kauf', '', 'Grundbuchkosten', 'Kaufnebenkosten: laufen über die AfA (macht der Steuerberater).'],
+  [/makler|courtage|maklerprovision/, 'kauf', '', 'Maklerrechnung', 'Kaufnebenkosten: laufen über die AfA (macht der Steuerberater).'],
+  [/darlehensvertrag|kreditvertrag/, 'zinsen', '', 'Darlehensvertrag', 'Für den Steuerberater. Absetzbar sind nur die Zinsen, nicht die Tilgung.'],
   [/zinsbescheinigung|darlehen|sollzins|zinsen|tilgung|baufinanzierung/, 'zinsen', '', 'Darlehen / Zinsen', 'Nur die Zinsen sind absetzbar, nicht die Tilgung.'],
-  [/notar|grundbuch|grunderwerbsteuer|kaufvertrag|makler/, 'kauf', '', 'Kaufnebenkosten', 'Kaufnebenkosten erhöhen die Anschaffungskosten und laufen über die AfA.'],
   [/rauchmelder|rauchwarnmelder/, 'bk', 'sonstige', 'Rauchmelder-Wartung', 'Wartung der Rauchmelder ist umlagefähig (Miete der Geräte meist nicht).'],
   [/schornsteinfeger|kaminkehrer|feuerstätten|feuerstättenschau|emissionsmessung/, 'bk', 'schornstein', 'Schornsteinfeger', 'Umlagefähig; der Arbeitsanteil zählt für § 35a.'],
   [/abwasser|schmutzwasser|niederschlagswasser|entwässerung|kanalgebühr/, 'bk', 'abwasser', 'Abwasser', 'Umlagefähig, wenn du die Rechnung zahlst und nicht der Mieter direkt.'],
@@ -801,15 +810,16 @@ function parseBeleg(text) {
   for (const l of lines) if (/rechnungsdatum|datum|bescheid vom|ausgestellt/.test(l.toLowerCase())) { for (const m of l.matchAll(DATE)) { const d = iso(m); if (d) { r.datum = d; break; } } if (r.datum) break; }
   if (!r.datum) for (const m of t.matchAll(DATE)) { const d = iso(m); if (d) { r.datum = d; break; } }
   // Jahr: Abrechnungszeitraum oder "für das Jahr"
-  const fj = low.match(/(?:für das (?:kalender)?jahr|jahr|abrechnungsjahr|veranlagungsjahr|zeitraum)\D{0,25}(20\d{2})/);
+  const fj = low.match(/(?:für das (?:kalender)?jahr|jahr|abrechnungsjahr|veranlagungsjahr|zeitraum|bescheinigung)\D{0,25}(20\d{2})/);
   const zr = [...t.matchAll(/(\d{1,2}\.\d{1,2}\.(\d{4}))\s*(?:-|–|bis)\s*(\d{1,2}\.\d{1,2}\.(\d{4}))/g)];
   r.jahr = zr.length ? +zr[0][4] : fj ? +fj[1] : r.datum ? +r.datum.slice(0, 4) : null;
   // Firma: Zeile mit Rechtsform/Behörde, sonst erste sinnvolle Zeile
-  const FIRMA = /\b(gmbh|ag|kg|e\.\s?k\.|ohg|gbr|mbh|stadtwerke|gemeinde|stadt |markt |landratsamt|zweckverband|versicherung|bank|sparkasse|volksbank)\b/i;
+  const FIRMA = /\b(gmbh|ag|kg|e\.\s?k\.|ohg|gbr|mbh|stadtwerke|gemeinde|stadt |markt |landratsamt|zweckverband|versicherung|bank|sparkasse|volksbank|landesjustizkasse|justizkasse|amtsgericht|finanzamt|notar|notariat)\b/i;
   r.firma = (lines.slice(0, 25).find(l => FIRMA.test(l) && l.length < 70) || lines.slice(0, 8).find(l => /[a-zäöü]{3}/i.test(l) && !/\d{5}|rechnung|seite|datum|kunde|tel|fax|www|@/i.test(l) && l.length < 60) || '').replace(/[|_*•]/g, '').trim();
   // Kategorie
   const hit = REGELN.find(([re]) => re.test(low));
   if (hit) { r.kat = hit[1]; r.bk = hit[2]; r.beschr = hit[3]; r.hinweis = hit[4]; }
+  if (r.beschr === 'Kaufvertrag') delete r.betrag; // der Kaufpreis ist keine Ausgabe – die AfA ermittelt der Steuerberater
   return r;
 }
 async function readBeleg(id, blob, type) {
