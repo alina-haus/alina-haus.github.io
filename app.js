@@ -271,7 +271,7 @@ function steuer(y) {
     verwaltung: sb_('verwaltung'), fahrt: sb_('fahrt') + num(st.km) * 0.30, einrichtung: sb_('einrichtung'), sonstiges: sb_('sonstiges')
   };
   const src = {
-    kalt: 'aus den Mietverträgen', uml: 'aus den Mietverträgen', nkNach: nkPrev ? `aus Abrechnung ${y - 1}` : '', afa: 'aus den Hausdaten',
+    kalt: 'aus den Mietverträgen', uml: 'aus den Mietverträgen', nkNach: nkPrev ? `aus Abrechnung ${y - 1}` : '', afa: W().afaStb ? 'ermittelt der Steuerberater – seinen Betrag als eigenen Wert eintragen' : 'aus den Hausdaten',
     fahrt: num(st.km) ? `${st.km} km × 0,30 €` : (cnt('fahrt') ? `${cnt('fahrt')} Beleg(e)` : '')
   };
   for (const k of ['zinsen', 'grundsteuer', 'versicherung', 'reparatur', 'bk', 'verwaltung', 'einrichtung', 'sonstiges']) src[k] = cnt(k) ? `${cnt(k)} Beleg(e)` : '';
@@ -304,7 +304,9 @@ function checks(y) {
   const offen = B.filter(b => b.status === 'pruefen' || b.status === 'fehler').length;
   const abrDone = ms.length && ms.every(m => (ABR(y).erstellt || {})[m.id]);
   return [
-    { ok: !!(num(w.wf) && num(w.kaufpreis) && w.kaufdatum && filled(w.boden)), t: 'Hausdaten: Wohnfläche, Kaufpreis, Kaufdatum, Bodenanteil', h: '#wohnung' },
+    w.afaStb
+      ? { ok: B.some(b => b.kat === 'kauf'), t: 'Kaufunterlagen hochgeladen (Kaufvertrag, Notar, Grunderwerbsteuer) – die AfA ermittelt der Steuerberater', h: '#belege' }
+      : { ok: !!(num(w.wf) && num(w.kaufpreis) && w.kaufdatum && filled(w.boden)), t: 'Hausdaten: Wohnfläche, Kaufpreis, Kaufdatum, Bodenanteil (oder Häkchen „AfA ermittelt der Steuerberater“)', h: '#wohnung' },
     { ok: ms.length > 0, t: `Mieter für ${y} erfasst`, h: '#wohnung' },
     { ok: has('grundsteuer'), t: 'Grundsteuerbescheid hochgeladen', h: '#belege' },
     { ok: B.some(b => +b.jahr === y && ['wasser', 'abwasser', 'muell'].includes(b.bk)), t: `Jahresabrechnungen ${y} für Wasser/Abwasser und Müll (kommen meist Anfang ${y + 1})`, h: '#belege' },
@@ -442,6 +444,43 @@ function oN() {
   return o;
 }
 
+/* Was der Steuerberater braucht – Alina hakt ab, was schon da ist */
+function stbList(y) {
+  const w = W(), st = ST(y), B = belege(), ms = mieter().filter(m => periodFor(m, y)), msV = mieter().filter(m => periodFor(m, y - 1));
+  const txt = b => `${b.firma || ''} ${b.beschr || ''} ${b.notiz || ''} ${b.datei || ''}`.toLowerCase();
+  const isKV = b => /kaufvertrag/.test(txt(b));
+  const any = (re, f = () => true) => B.some(b => f(b) && re.test(txt(b)));
+  const other = (re, f = () => true) => any(re, b => f(b) && !isKV(b));
+  const inY = b => +b.jahr === y;
+  return [
+    { g: 'Angaben in Alina', t: 'Eigentümerin: Name und Anschrift', ok: !!(w.vName && w.vAdr), h: '#wohnung' },
+    { g: 'Angaben in Alina', t: 'Haus: Adresse, Wohnfläche, Baujahr', ok: !!(w.adr && num(w.wf) && num(w.baujahr)), h: '#wohnung' },
+    { g: 'Angaben in Alina', t: 'Datum Übergang Nutzen/Lasten (steht im Kaufvertrag)', ok: !!w.kaufdatum, h: '#wohnung' },
+    { g: 'Angaben in Alina', t: `Mieter ${y}: Name, Mietbeginn, Kaltmiete, Vorauszahlung`, ok: ms.length > 0 && ms.every(m => m.name && m.von && num(m.kalt)), h: '#wohnung' },
+    { g: 'Angaben in Alina', t: `Gefahrene Kilometer zum Haus ${y}`, opt: 'falls hingefahren', ok: !!(num(st.km) || B.some(b => inY(b) && b.kat === 'fahrt')), h: '#steuer' },
+    { g: 'Kaufunterlagen (einmalig)', t: 'Notarieller Kaufvertrag', ok: B.some(isKV), h: '#belege' },
+    { g: 'Kaufunterlagen (einmalig)', t: 'Notarrechnung(en)', ok: other(/notar/), h: '#belege' },
+    { g: 'Kaufunterlagen (einmalig)', t: 'Grunderwerbsteuerbescheid', ok: other(/grunderwerb/), h: '#belege' },
+    { g: 'Kaufunterlagen (einmalig)', t: 'Rechnungen vom Grundbuchamt / Amtsgericht', ok: other(/grundbuch|amtsgericht|justizkasse|gerichtskasse/), h: '#belege' },
+    { g: 'Kaufunterlagen (einmalig)', t: 'Maklerrechnung', opt: 'falls Makler', ok: other(/makler|courtage|provision/), h: '#belege' },
+    { g: 'Kaufunterlagen (einmalig)', t: 'Darlehensvertrag der Bank', opt: 'falls finanziert', ok: other(/darlehensvertrag|kreditvertrag|darlehen.{0,40}vertrag/), h: '#belege' },
+    { g: 'Kaufunterlagen (einmalig)', t: 'Mietvertrag', ok: B.some(b => b.kat === 'miete') || any(/mietvertrag/), h: '#belege' },
+    { g: `Unterlagen ${y}`, t: `Zinsbescheinigung der Bank ${y}`, opt: 'falls finanziert', ok: B.some(b => inY(b) && b.kat === 'zinsen'), h: '#belege' },
+    { g: `Unterlagen ${y}`, t: 'Grundsteuerbescheid', ok: B.some(b => b.kat === 'grundsteuer' && +b.jahr <= y), h: '#belege' },
+    { g: `Unterlagen ${y}`, t: `Gebäudeversicherung ${y}`, ok: B.some(b => inY(b) && (b.kat === 'versicherung' || b.bk === 'versicherung')), h: '#belege' },
+    { g: `Unterlagen ${y}`, t: `Nebenkosten-Rechnungen ${y} (Wasser, Müll, Schornsteinfeger …)`, ok: B.some(b => inY(b) && b.kat === 'bk'), h: '#belege' },
+    { g: `Unterlagen ${y}`, t: `Nebenkostenabrechnung ${y - 1} an den Mieter`, opt: msV.length ? '' : `kein Mieter ${y - 1}`, ok: msV.length > 0 && msV.every(m => (ABR(y - 1).erstellt || {})[m.id]), h: '#nebenkosten' },
+    { g: `Unterlagen ${y}`, t: `Handwerker- und Reparaturrechnungen ${y}`, opt: 'falls angefallen', ok: B.some(b => inY(b) && b.kat === 'reparatur'), h: '#belege' }
+  ].filter(i => !(i.opt && i.opt.startsWith('kein ')));
+}
+function stbPanel(y) {
+  const L = stbList(y), G = [...new Set(L.map(i => i.g))];
+  const pflicht = L.filter(i => !i.opt), da = pflicht.filter(i => i.ok).length;
+  return `<div class="panel"><h2>Das braucht der Steuerberater <span class="mut">(${da}/${pflicht.length})</span></h2>
+    <p class="mut small">Alina hakt automatisch ab, was schon da ist. Kaufunterlagen erkennt sie am Text – wird etwas nicht erkannt, schreib das Stichwort (z. B. „Kaufvertrag“, „Notar“, „Grunderwerbsteuer“) in die Beschreibung des Belegs.</p>
+    ${G.map(g => `<h3 style="margin:14px 0 6px">${esc(g)}</h3><ul class="stb">${L.filter(i => i.g === g).map(i => `<li class="${i.ok ? 'ok' : ''}"><span class="ck">${i.ok ? '✓' : '○'}</span><a href="${i.h}">${esc(i.t)}</a>${i.opt ? ` <span class="mut small">(${esc(i.opt)})</span>` : ''}</li>`).join('')}</ul>`).join('')}
+    <p class="mut small" style="margin-top:10px">Auf Nachfrage oft noch: Kontoauszüge des Mietkontos, Steuer-ID der Eigentümerin, Bescheid vom Vorjahr.</p></div>`;
+}
 function vS() {
   const y = S.y, s = steuer(y), st = ST(y), a = afa(y), an = anschaffungsnah(), w = W();
   const tr = ([k, l]) => `<tr><td><b>${esc(l)}</b><div class="mut small">${esc(s.src[k] || '')}</div></td><td class="num" id="o-sa-${k}"></td>
@@ -458,9 +497,11 @@ function vS() {
       </div>
     </div>
     <div>
+      ${stbPanel(y)}
       <div class="panel"><h2>Abschreibung (AfA)</h2>
+        ${w.afaStb ? `<p><b>Die AfA ermittelt der Steuerberater.</b> Sobald er dir den Jahresbetrag nennt, trag ihn unter Werbungskosten bei „Abschreibung (AfA) Gebäude“ als <b>Eigenen Wert</b> ein. Der Betrag ist jedes Jahr gleich (im Kaufjahr anteilig).</p>${a.ak ? '<p class="mut small">Grobe Schätzung aus deinen Hausdaten:</p>' : ''}` : ''}
         ${a.ak ? `<div class="sum"><div><span>Anschaffungskosten</span><b>${eur(a.ak)}</b></div><div><span>davon Gebäude (ohne ${esc(num(w.boden))} % Boden)</span><b>${eur(a.basis)}</b></div><div><span>AfA-Satz</span><b>${(a.satz * 100).toLocaleString('de-DE')} %</b></div><div><span>Anteil ${y}</span><b>${Math.round(a.f * 12)} von 12 Monaten</b></div><div class="tot"><span>AfA ${y}</span><b>${eur(a.v)}</b></div></div>`
-      : `<p>Trage unter <a href="#wohnung">Haus &amp; Mieter</a> Kaufpreis, Kaufnebenkosten, Kaufdatum und Bodenanteil ein – dann wird die AfA berechnet.</p>`}
+      : w.afaStb ? '' : `<p>Trage unter <a href="#wohnung">Haus &amp; Mieter</a> Kaufpreis, Kaufnebenkosten, Kaufdatum und Bodenanteil ein – dann wird die AfA berechnet.</p>`}
       </div>
       ${an && an.aktiv ? `<div class="panel"><h2>15-%-Grenze in den ersten 3 Jahren</h2><p>Reparaturen bis ${dDE(an.end)} (netto) dürfen ${eur(an.grenze)} nicht übersteigen, sonst gelten sie als anschaffungsnahe Herstellungskosten und sind nur über die AfA absetzbar (§ 6 Abs. 1 Nr. 1a EStG).</p>
         <div class="bars"><div class="bar${an.rep > an.grenze * 0.8 ? ' hl' : ''}"><span>Bisher ${eur(an.rep)}</span><span class="tr"><i style="width:${Math.min(100, an.rep / Math.max(1, an.grenze) * 100).toFixed(1)}%"></i></span><b class="num">${Math.round(an.rep / Math.max(1, an.grenze) * 100)} %</b></div></div></div>` : ''}
@@ -498,7 +539,7 @@ function field(id, attr, label, type, val) {
 function vW() {
   const w = W(), kauf = belege().filter(b => b.kat === 'kauf').reduce((s, b) => s + num(b.betrag), 0);
   return `${band(`<h1>Haus &amp; Mieter</h1><p class="mut">Alles wird beim Tippen gespeichert.</p>
-    ${WF.map(([t, fs]) => `<div class="panel"><h2>${esc(t)}</h2><div class="fields">${fs.map(([k, l, ty]) => field('w-' + k, `data-w="${k}"`, l, ty, w[k])).join('')}</div>
+    ${WF.map(([t, fs]) => `<div class="panel"><h2>${esc(t)}</h2>${t.startsWith('Kauf') ? `<label class="cbline"><input type="checkbox" id="w-afaStb" data-w="afaStb"${w.afaStb ? ' checked' : ''}> <span><b>Die Abschreibung (AfA) ermittelt der Steuerberater</b><br><span class="mut small">Dann sind die Felder hier freiwillig. Lade Kaufvertrag, Notar-, Grundbuch- und Maklerrechnung sowie den Grunderwerbsteuerbescheid als Belege hoch (Kategorie „Kauf und Kaufnebenkosten“) – sie kommen ins Steuer-Paket.</span></span></label>` : ''}<div class="fields">${fs.map(([k, l, ty]) => field('w-' + k, `data-w="${k}"`, l, ty, w[k])).join('')}</div>
       ${t.startsWith('Kauf') ? `<p class="mut small" style="margin-top:10px">Bodenanteil: steht oft im Kaufvertrag; sonst hilft die Arbeitshilfe des Bundesfinanzministeriums zur Kaufpreisaufteilung. ${kauf ? `Belege der Kategorie „Kauf“: ${eur(kauf)}.` : ''}</p>` : ''}</div>`).join('')}`)}
   ${band(`<div class="row" style="justify-content:space-between"><h2 style="margin:0">Mieter</h2><button class="acc" data-act="addm">Mieter hinzufügen</button></div>
     ${mieter().map(m => `<div class="panel" style="margin-top:14px"><div class="fields">${MF.map(([k, l, ty]) => field(`m-${m.id}-${k}`, `data-m="${esc(m.id)}" data-f="${k}"`, l, ty, m[k])).join('')}</div>
@@ -911,7 +952,9 @@ function stPDF(y) {
   doc.text([`Eigentümerin: ${w.vName || '-'}`, `Objekt: Einfamilienhaus ${w.adr || '-'}  ·  Wohnfläche ${num(w.wf) || '-'} m²`, `Erstellt am ${dDE(today())} mit Alina – ohne Gewähr, bitte vom Steuerberater prüfen lassen.`], 20, 30);
   doc.autoTable({ ...tblStyle, startY: 46, head: [['Einnahmen', 'Betrag']], body: ST_E.map(([k, l]) => [l, fe(s.val(k))]), foot: [['Summe Einnahmen', fe(s.ein)]], columnStyles: { 1: { halign: 'right' } } });
   doc.autoTable({ ...tblStyle, startY: doc.lastAutoTable.finalY + 6, head: [['Werbungskosten', 'Betrag']], body: ST_W.map(([k, l]) => [l, fe(s.val(k))]), foot: [['Summe Werbungskosten', fe(s.wk)], [s.erg >= 0 ? 'Überschuss' : 'Verlust', fe(s.erg)]], columnStyles: { 1: { halign: 'right' } } });
-  doc.autoTable({ ...tblStyle, startY: doc.lastAutoTable.finalY + 6, head: [['AfA-Berechnung', '']], body: [['Kaufdatum (Nutzen/Lasten)', dDE(w.kaufdatum) || '-'], ['Kaufpreis', fe(num(w.kaufpreis))], ['Kaufnebenkosten', fe(num(w.kaufnk))], ['Anteil Grund und Boden', `${num(w.boden)} %`], ['Bemessungsgrundlage Gebäude', fe(a.basis)], ['AfA-Satz', `${(a.satz * 100).toLocaleString('de-DE')} %`], [`Monate ${y}`, String(Math.round(a.f * 12))], [`AfA ${y}`, fe(a.v)]], columnStyles: { 1: { halign: 'right' } } });
+  doc.autoTable({ ...tblStyle, startY: doc.lastAutoTable.finalY + 6, head: [['AfA-Berechnung', '']], body: w.afaStb ? [['AfA-Ermittlung', 'durch den Steuerberater (Kaufunterlagen: siehe Belegliste, Kategorie „Kauf und Kaufnebenkosten“)'], [`AfA ${y} (angesetzt)`, s.val('afa') ? fe(s.val('afa')) : 'noch offen']] : [['Kaufdatum (Nutzen/Lasten)', dDE(w.kaufdatum) || '-'], ['Kaufpreis', fe(num(w.kaufpreis))], ['Kaufnebenkosten', fe(num(w.kaufnk))], ['Anteil Grund und Boden', `${num(w.boden)} %`], ['Bemessungsgrundlage Gebäude', fe(a.basis)], ['AfA-Satz', `${(a.satz * 100).toLocaleString('de-DE')} %`], [`Monate ${y}`, String(Math.round(a.f * 12))], [`AfA ${y}`, fe(a.v)]], columnStyles: { 1: { halign: 'right' } } });
+  doc.addPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text(`Unterlagen und Angaben ${y}`, 20, 20);
+  doc.autoTable({ ...tblStyle, startY: 26, head: [['Bereich', 'Unterlage / Angabe', 'Status']], body: stbList(y).map(i => [i.g, i.t, i.ok ? 'vorhanden' : i.opt ? `nicht vorhanden (${i.opt})` : 'fehlt noch']), styles: { ...tblStyle.styles, fontSize: 9 } });
   const B = belege().filter(b => +b.jahr === y).sort((x, z) => (x.datum || '').localeCompare(z.datum || ''));
   doc.addPage(); doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.text(`Belegliste ${y}`, 20, 20);
   doc.autoTable({ ...tblStyle, startY: 26, head: [['Nr.', 'Datum', 'Aussteller', 'Beschreibung', 'Kategorie', 'Betrag']], body: B.map((b, i) => [String(i + 1).padStart(3, '0'), dDE(b.datum), b.firma || '', b.beschr || '', katName(b.kat), fe(num(b.betrag))]), columnStyles: { 5: { halign: 'right' } }, styles: { ...tblStyle.styles, fontSize: 8 } });

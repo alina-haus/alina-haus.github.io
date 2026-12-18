@@ -133,3 +133,11 @@ details li{margin-bottom:8px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media print{.top,.conn,button,.btn{display:none!important}body{background:#fff}}
+
+.cbline{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;cursor:pointer}
+.cbline input{width:18px;height:18px;margin-top:3px;flex:none;accent-color:var(--acc,#e4572e)}
+.stb{list-style:none;margin:0;padding:0}
+.stb li{display:flex;gap:8px;align-items:baseline;padding:3px 0}
+.stb .ck{width:16px;flex:none;color:var(--mut);font-weight:700}
+.stb li.ok .ck{color:var(--acc)}
+.stb li.ok a{color:var(--mut)}
