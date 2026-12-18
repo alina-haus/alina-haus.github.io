@@ -1077,6 +1077,7 @@ async function openBeleg(id) {
       </div>
       <label class="f" style="margin-top:12px">Beschreibung<input id="d-beschr" value="${esc(b.beschr)}"></label>
       <label class="f" style="margin-top:12px">Notiz<textarea id="d-notiz">${esc(b.notiz || '')}</textarea></label>
+      ${belege().length > 1 ? `<details class="small" style="margin-top:12px"><summary>Gehört dieser Beleg als weitere Seite zu einem anderen?</summary><div class="row" style="margin-top:8px;align-items:flex-end"><label class="f" style="flex:1">Anhängen an<select id="d-to"><option value="">– Beleg auswählen –</option>${belege().filter(o => o.id !== id).sort((x, y) => (y.created || 0) - (x.created || 0)).map(o => `<option value="${o.id}">${esc((o.datum ? dDE(o.datum) + ' · ' : '') + (o.firma || o.beschr || 'Beleg').slice(0, 50) + (num(o.betrag) ? ' · ' + eur(num(o.betrag)) : ''))}</option>`).join('')}</select></label><button id="d-tomerge">Anhängen</button></div><p class="mut">Die Seiten dieses Belegs kommen hinten an den gewählten Beleg. Dieser Eintrag verschwindet dann.</p></details>` : ''}
       <div class="row" style="margin-top:16px"><button class="acc" id="d-save">Speichern</button><button id="d-close">Schließen</button>${hasKey() ? '<button id="d-read">Neu auslesen</button>' : ''}<label class="btn">Seite hinzufügen<input type="file" accept="image/*,application/pdf" multiple hidden id="d-addp"></label>${!/pdf/.test(b.typ || '') && !b.scan ? '<button id="d-scan">Als Scan aufbereiten</button>' : ''}<button class="danger" id="d-del">Löschen</button></div>
     </div>
     <div class="prev" id="d-prev">Vorschau wird geladen …</div>
@@ -1096,6 +1097,7 @@ async function openBeleg(id) {
   const rd = $('#d-read'); if (rd) rd.onclick = () => { close(); rereadBeleg(id); };
   const busy = (btn, t) => { if (btn) { btn.disabled = true; btn.textContent = t; } };
   const mg = $('#d-merge'); if (mg) mg.onclick = async e => { busy(e.currentTarget, 'Wird zusammengefügt …'); try { const t = b.zu; await mergeInto(t, id); close(); render(); toast('Zusammengefügt – jetzt ein Dokument mit allen Seiten.'); openBeleg(t); } catch (er) { toast('Zusammenfügen fehlgeschlagen: ' + (er.message || er), 7000); close(); } };
+  const tm = $('#d-tomerge'); if (tm) tm.onclick = async e => { const t = $('#d-to').value; if (!t) { toast('Bitte zuerst den Beleg auswählen.'); return; } busy(e.currentTarget, 'Wird angehängt …'); try { await mergeInto(t, id); close(); render(); toast('Angehängt – jetzt ein Dokument mit allen Seiten.'); openBeleg(t); } catch (er) { toast('Anhängen fehlgeschlagen: ' + (er.message || er), 7000); close(); } };
   const nd = $('#d-nodup'); if (nd) nd.onclick = () => { const d = editData(id); delete d.doppelt; setItem(id, 'beleg', d, 0); close(); render(); };
   const nm = $('#d-nomerge'); if (nm) nm.onclick = () => { const d = editData(id); delete d.zu; setItem(id, 'beleg', d, 0); close(); render(); };
   $('#d-addp').onchange = async e => {
