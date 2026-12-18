@@ -1,5 +1,5 @@
 // Offline-Fähigkeit für Alina: App-Dateien und Bibliotheken zwischenspeichern.
-const V = 'alina-v9';
+const V = 'alina-v10';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 const CDN = /^https:\/\/(cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
 

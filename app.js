@@ -838,6 +838,8 @@ async function readBeleg(id, blob, type) {
     if (r.hinweis) d.hinweis = r.hinweis;
     d.status = 'pruefen'; delete d.fehler;
     await setItem(id, 'beleg', d, 0);
+    const wo = d.bk ? 'Nebenkostenabrechnung und Steuer' : d.kat === 'kauf' ? 'Kaufunterlagen für den Steuerberater' : d.kat === 'miete' ? 'Mietunterlagen' : d.kat === 'sonstiges' ? 'Sonstiges – bitte Kategorie prüfen' : 'Steuer (Werbungskosten)';
+    toast(`„${(d.beschr || 'Dokument').split(' – ')[0]}“ eingeordnet: ${katName(d.kat)} → ${wo}${r.betrag ? ', ' + eur(r.betrag) : ''}. Unter Belege kurz prüfen.`, 8000);
   } catch (e) {
     if (!get(id)) return;
     const d = editData(id); d.status = 'fehler'; d.fehler = e?.message || String(e); await setItem(id, 'beleg', d, 0);
