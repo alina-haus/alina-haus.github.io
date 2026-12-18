@@ -98,15 +98,17 @@ const mode = () => LS.get('mode', 'local');
 const isCloud = () => mode() === 'cloud' && !!sb && !!user;
 const DB = () => mode() === 'cloud' ? CACHE : LOCAL;
 
+let switchedToCloud = false;
 async function cloudInit() {
-  const c = LS.get('cloud', null);
+  const c = LS.get('cloud', null) || DEFAULT_CLOUD;
   sb = null; user = null;
   if (!c?.url || !c?.key || !window.supabase) return false;
   try {
     sb = window.supabase.createClient(c.url, c.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'alina-auth' } });
     const { data } = await sb.auth.getSession();
     user = data.session?.user || null;
-    sb.auth.onAuthStateChange((_e, s) => { const nu = s?.user || null; if (nu?.id !== user?.id) { user = nu; reload(); } });
+    if (user && mode() !== 'cloud') { LS.set('mode', 'cloud'); switchedToCloud = true; } // angemeldet = Cloud (z. B. nach Klick auf den Bestätigungslink)
+    sb.auth.onAuthStateChange((_e, s) => { const nu = s?.user || null; if (nu?.id !== user?.id) { user = nu; if (nu) LS.set('mode', 'cloud'); reload(); } });
     return true;
   } catch (e) { console.warn(e); sb = null; return false; }
 }
@@ -643,7 +645,7 @@ const ACT = {
   async signup() { await doAuth(true); },
   async logout() { await sb?.auth.signOut(); user = null; await reload(); },
   async refresh() { await flush(); await reload(); toast('Abgeglichen.'); },
-  local() { LS.set('mode', 'local'); reload(); },
+  async local() { await sb?.auth.signOut().catch(() => { }); user = null; LS.set('mode', 'local'); reload(); },
   migrate: migrateLocal,
   async install() { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice.catch(() => { }); installEvt = null; render(); },
   backup,
@@ -1016,8 +1018,9 @@ window.addEventListener('pagehide', () => { flushDeb(); });
   S.view = V[location.hash.slice(1)] ? location.hash.slice(1) : 'uebersicht';
   // Bibliotheken (defer) sind nach DOMContentLoaded geladen
   if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r));
-  if (mode() === 'cloud') await cloudInit();
+  await cloudInit(); // prüft immer, ob eine Anmeldung besteht
   await reload();
+  if (switchedToCloud && (await LOCAL.all().catch(() => [])).length) toast('Cloud-Abgleich ist jetzt aktiv. Tipp: Unter Einstellungen „Daten dieses Geräts in die Cloud übertragen“, um bisherige Einträge mitzunehmen.', 10000);
   route();
   flush();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
